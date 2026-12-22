@@ -1,3 +1,5 @@
+import { SETUP } from './setup.js';
+
 /**
  * configs/arena.js — arena/backdrop/floor theme.
  *
@@ -8,8 +10,10 @@
  * Optional `background.image` is an asset URL drawn behind everything (pixel
  * art backdrops); omit it for a pure procedural background.
  */
-export const ARENA_THEME = Object.freeze({
+const neon = Object.freeze({
     id: 'neon-arena',
+    // Maximum layer travel in canvas pixels when Stage Parallax is enabled.
+    parallax: { backdrop: 6, skyline: 11, crowd: 15, pillars: 20, grid: 32, vertical: 0.45 },
 
     background: Object.freeze({
         image: null, // e.g. 'assets/arenas/rooftop.png'
@@ -43,7 +47,8 @@ export const ARENA_THEME = Object.freeze({
         color: '#c084fc',
         alpha: 0.12,
         rows: 5,
-        cols: 7,
+        cols: 12,
+        perspective: 2.3, // foreground tile width relative to the back edge
         width: 1,
     }),
 
@@ -70,10 +75,27 @@ export const ARENA_THEME = Object.freeze({
     }),
 
     footer: Object.freeze({
-        enabled: true,
+        enabled: false,
         color: '#0d0810',
         leftWidth: 120,
         rightWidth: 145,
         offsetY: 1,
     }),
 });
+
+const dusk = {
+    ...neon,
+    id: 'dusk',
+    sky: { colors: [
+        { pos: 0, color: '#171833' },
+        { pos: 0.7, color: '#923b56' },
+        { pos: 1, color: '#ffa45e' },
+    ] },
+    floorLine: { ...neon.floorLine, color: '#ffe5ac', glow: '#ff743e' },
+    pillars: { enabled: false },
+    grid: { enabled: false },
+};
+
+export const ARENAS = [neon, dusk];
+export const ARENA_THEME = ARENAS.find(theme => theme.id === SETUP.arena);
+if (!ARENA_THEME) throw new Error(`Unknown arena: ${SETUP.arena}`);

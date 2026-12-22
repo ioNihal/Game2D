@@ -61,7 +61,7 @@ export default class AudioManager {
      * @param {{ key: string, urls: string[] }[]} list
      */
     async loadAudioList(list) {
-        for (const { key, urls } of list) {
+        await Promise.all(list.map(async ({ key, urls }) => {
             let loaded = false;
             for (const url of urls) {
                 try {
@@ -75,7 +75,7 @@ export default class AudioManager {
             if (!loaded) {
                 console.error(`[AudioManager] All URLs failed for key "${key}"`);
             }
-        }
+        }));
     }
 
     //  Playback 

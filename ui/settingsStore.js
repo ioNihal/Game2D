@@ -8,6 +8,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     muted: false,
     touchMode: 'auto',
     difficulty: 'normal',
+    crt: true,
+    parallax: 'off',
 });
 
 /**
@@ -34,6 +36,8 @@ export default class SettingsStore {
     get muted() { return this._settings.muted; }
     get touchMode() { return this._settings.touchMode; }
     get difficulty() { return this._settings.difficulty; }
+    get crt() { return this._settings.crt; }
+    get parallax() { return this._settings.parallax; }
 
     /** Snapshot of the current settings. */
     getAll() {

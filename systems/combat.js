@@ -5,8 +5,7 @@
  * Events:
  *   combat:hit  { attacker, target, damage, blocked, ko, x, y, big }
  *     — fired once per landed hit that dealt damage (blocked hits still deal
- *       reduced damage, so they fire too). `ko` is true only when the target
- *       actually fell (unblocked, lethal).
+ *       reduced damage, so they fire too). `ko` includes lethal chip damage.
  */
 export default class CombatSystem {
     /**
@@ -64,7 +63,8 @@ export default class CombatSystem {
                     ko: target.state === 'ko',
                     x: hurtbox.x + hurtbox.width / 2,
                     y: hurtbox.y,
-                    big: hb.owner.currentAttack?.name === 'heavyPunch',
+                    attack: hb.attack,
+                    big: !!hb.attack?.big,
                 });
             }
 

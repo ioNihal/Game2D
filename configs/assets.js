@@ -10,8 +10,15 @@ import { ARENA_THEME } from './arena.js';
  */
 function buildImageManifest() {
     const images = [];
+    const sheets = new Set();
     for (const char of CHARACTERS) {
         for (const [animKey, cfg] of Object.entries(char.sprites)) {
+            if (cfg.sheet) {
+                const { url } = cfg.sheet;
+                if (!sheets.has(url)) images.push({ key: url, url });
+                sheets.add(url);
+                continue;
+            }
             const frames = cfg.frames
                 ?? Array.from({ length: cfg.frameCount }, (_, i) => String(i + 1));
             for (const frame of frames) {

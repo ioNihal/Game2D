@@ -72,10 +72,6 @@ export default class Overlays {
         ctx.fillStyle = '#c4b5fd';
         ctx.fillText(`${s.playerWins} — ${s.enemyWins}`, W / 2, H / 2 + 20);
 
-        // Rematch hint
-        ctx.font = `18px 'Jersey 10', sans-serif`;
-        ctx.fillStyle = 'rgba(255,255,255,0.6)';
-        ctx.fillText(matchOver ? 'Press REMATCH to play again' : 'Press NEXT ROUND or QUIT', W / 2, H / 2 + 55);
         ctx.restore();
     }
 

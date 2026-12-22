@@ -1,5 +1,7 @@
 import { CONFIG } from './configs/config.js';
 import Renderer from './render/renderer.js';
+import setupCRT from './render/crt.js';
+import StageMotion from './input/stageMotion.js';
 import Game from './core/game.js';
 import EventBus from './core/eventBus.js';
 import InputHandler from './input/inputHandler.js';
@@ -32,11 +34,12 @@ ctx.fillText('Loading…', CONFIG.canvasWidth / 2, CONFIG.canvasHeight / 2);
 // global; OrientationGuard closes over the game instance it needs.
 //
 
-window.addEventListener('load', () => {
+function boot() {
     // SettingsStore → Audio → Assets → Game → UI
     const bus = new EventBus();
     const input = new InputHandler();
     const settingsStore = new SettingsStore({ eventBus: bus });
+    setupCRT(settingsStore);
     const audio = new AudioManager({ settingsStore });
 
     const debug = CONFIG.debug ? new DebugControls({ bus }) : null;
@@ -50,10 +53,11 @@ window.addEventListener('load', () => {
     bus.on('ui:rematch', () => game.rematch());
 
     new UIManager({ bus, audio, settingsStore });
+    renderer.stageMotion = new StageMotion(settingsStore, bus);
     new MobileControls({ input });
 
     new OrientationGuard(game);
-});
+}
 
 /**
  * OrientationGuard — shows the "rotate device" overlay in portrait and pauses
@@ -85,3 +89,6 @@ class OrientationGuard {
         }
     }
 }
+
+// Module scripts run after parsing. No need to wait for fonts or window.load.
+boot();

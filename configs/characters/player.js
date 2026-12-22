@@ -1,4 +1,4 @@
-import { BASE_SPRITES, BASE_ATTACKS, BASE_PHYSICS } from './base.js';
+import { fighterSprites, BASE_ATTACKS, BASE_PHYSICS } from './base.js';
 
 /**
  * PLAYER_CHARACTER — the human-controlled fighter.
@@ -7,8 +7,10 @@ import { BASE_SPRITES, BASE_ATTACKS, BASE_PHYSICS } from './base.js';
 export const PLAYER_CHARACTER = Object.freeze({
     id: 'player',
     displayName: 'Player',
+    intro: { name: 'Volt', color: '#16dfff' },
 
-    sprites: BASE_SPRITES,
+    sprites: fighterSprites('assets/animations/player.png'),
+    mechanics: { sparks: { hitColor: '#16dfff' } },
     attacks: BASE_ATTACKS,
     physics: { ...BASE_PHYSICS },
 
@@ -31,8 +33,4 @@ export const PLAYER_CHARACTER = Object.freeze({
         ko: Object.freeze({ ref: 'ko' }),
     }),
 
-    start: {
-        x: 100,
-        facingRight: true,
-    },
 });

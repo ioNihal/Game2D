@@ -20,8 +20,15 @@
         <div style="font-size: 0.9em; opacity: 0.7;">This game requires landscape orientation.</div>
     </div>
 
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+        <filter id="crtBend" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+            <feImage id="crtMap" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="curve"/>
+            <feDisplacementMap id="crtWarp" in="SourceGraphic" in2="curve" scale="0" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+    </svg>
     <div id="gameContainer">
         <canvas id="gameCanvas"></canvas>
+        <button id="skipOpening" class="hidden">Skip Intro</button>
 
         <!-- In-game pause button -->
         <button id="pauseButton" class="pause-button hidden" aria-label="Pause">❚❚</button>
@@ -31,6 +38,14 @@
             <h1>StickMan Fighter</h1>
             <nav class="btn-group" aria-label="Main menu">
                 <button id="startButton">Start Game</button>
+                <script>
+                    // The menu can be visible before the module graph has loaded.
+                    document.getElementById('startButton').onclick = function () {
+                        this.dataset.pending = 'true';
+                        this.textContent = 'Loading…';
+                        this.disabled = true;
+                    };
+                </script>
                 <button id="settingsButton">Settings</button>
                 <button id="instructionsButton">About</button>
             </nav>
@@ -38,23 +53,40 @@
 
         <!--  Settings  -->
         <div id="settingsScreen" class="screen hidden">
-            <h2>Settings</h2>
+            <header class="settings-header">
+                <h2>Settings</h2>
+                <button id="settingsBackButton">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                    Back
+                </button>
+            </header>
             <form id="settingsForm" class="settings-form" onsubmit="return false;">
-
+              <fieldset>
+                <legend>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>
+                    Audio
+                </legend>
                 <label for="masterVolumeRange">Master Volume</label>
+                <output for="masterVolumeRange"></output>
                 <input type="range" id="masterVolumeRange" min="0" max="1" step="0.01">
 
                 <label for="musicVolumeRange">Music Volume</label>
+                <output for="musicVolumeRange"></output>
                 <input type="range" id="musicVolumeRange" min="0" max="1" step="0.01">
 
-                <label for="sfxVolumeRange">SFX Volume</label>
+                <label for="sfxVolumeRange">Sound Effects</label>
+                <output for="sfxVolumeRange"></output>
                 <input type="range" id="sfxVolumeRange" min="0" max="1" step="0.01">
 
-                <label class="checkbox-label" for="muteToggle">
-                    <input type="checkbox" id="muteToggle">
-                    Mute All Audio
-                </label>
+                <label for="muteToggle">Mute All Audio</label>
+                <input type="checkbox" id="muteToggle" role="switch">
+              </fieldset>
 
+              <fieldset>
+                <legend>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M6 10h6M9 7v6m6-2h2m0-3h2"/></svg>
+                    Game &amp; Display
+                </legend>
                 <label for="touchToggle">Mobile Controls</label>
                 <select id="touchToggle">
                     <option value="auto">Auto-detect</option>
@@ -68,39 +100,37 @@
                     <option value="normal" selected>Normal</option>
                     <option value="hard">Hard</option>
                 </select>
+                <label for="parallaxSelect">Stage Parallax</label>
+                <select id="parallaxSelect" aria-describedby="parallaxStatus">
+                    <option value="off">Off</option>
+                    <option value="pointer">Mouse pointer</option>
+                    <option value="tilt">Phone tilt</option>
+                </select>
+                <label for="crtToggle">CRT Screen</label>
+                <input type="checkbox" id="crtToggle" role="switch">
+                <span id="parallaxStatus" role="status"></span>
+              </fieldset>
             </form>
-            <button id="settingsBackButton">Back</button>
         </div>
 
         <!--  Instructions / About  -->
         <div id="instructionsScreen" class="screen hidden">
-            <h2>About</h2>
-            <p>
-                Stickman Fighter is a fast-paced 1v1 brawler. Beat your opponent
-                across multiple rounds; the first to <strong>2 round wins</strong>
-                takes the match.
-            </p>
-
-            <h2>How to Play</h2>
-            <div class="about-cards">
-                <div class="about-card">
-                    <span class="about-card-title">Win the Match</span>
-                    Defeat your opponent in 2 rounds before they do the same to
-                    you. Defend, punish whiffs, and combo for the win.
-                </div>
-                <div class="about-card">
-                    <span class="about-card-title">Difficulty Scales</span>
-                    Easy, Normal, and Hard tune the enemy AI and stats. Harder
-                    enemies hit harder, survive longer, and move faster.
-                </div>
-                <div class="about-card">
-                    <span class="about-card-title">Mix It Up</span>
-                    Light punches are fast, heavy punches hit hardest, and sweep
-                    kicks catch blocking opponents low. Block cuts damage by 85%.
-                </div>
-            </div>
-
-            <h2>Controls</h2>
+            <header class="settings-header">
+                <h2>About</h2>
+                <button id="scrollToggle">Pause Scroll</button>
+                <button id="instructionsBackButton">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                    Back
+                </button>
+            </header>
+            <div id="aboutRoll" tabindex="0" role="region" aria-label="Game guide and credits">
+              <article class="about-copy">
+                <h3>Stickman Fighter</h3>
+                <p>Two fighters. One arena. Win two rounds to take the match.</p>
+                <h4>How to play</h4>
+                <p>Close the distance with quick punches. When your rival misses, step in with a heavy punch or a low sweep.</p>
+                <p>Choose Easy, Normal or Hard in Settings. On Hard, the enemy reacts faster and leaves less time to counter.</p>
+                <h4>Controls</h4>
             <table class="controls-table">
                 <tr>
                     <th>Action</th>
@@ -123,6 +153,10 @@
                     <td><kbd>J</kbd></td>
                 </tr>
                 <tr>
+                    <td>Air Punch</td>
+                    <td><kbd>J</kbd> in the air</td>
+                </tr>
+                <tr>
                     <td>Heavy Punch</td>
                     <td><kbd>U</kbd></td>
                 </tr>
@@ -140,22 +174,17 @@
                 </tr>
             </table>
 
-            <h2>Tips</h2>
-            <ul class="tips-list">
-                <li>Block reduces incoming damage by 85%.</li>
-                <li>Heavy Punch deals the most damage, save it for when the enemy whiffs.</li>
-                <li>Sweep Kick hits low, good for mix-ups.</li>
-                <li>The AI punishes your recovery frames on hard difficulty.</li>
-            </ul>
-
-            <div class="author-card">
-                <span class="author-name">Nihal</span>
-                <a class="author-link" href="https://github.com/ioNihal/Game2D"
-                    target="_blank" rel="noopener noreferrer">github.com/ioNihal/Game2D</a>
-                <p class="author-line">A hobby project by Nihal, exploring game design and web tech.</p>
+                <p>Playing on a phone? Turn it sideways and use the on-screen controls.</p>
+                <h4>Ring tips</h4>
+                <p>Blocking cuts damage by 85%, but a blocked hit can still knock you out. Step back to make your opponent miss.</p>
+                <p>Watch for the pause after a heavy swing. That’s your opening.</p>
+                <h4>Created by</h4>
+                <strong>Nihal</strong>
+                <p>A hobby project exploring game design with JavaScript, Canvas and Web Audio.</p>
+              </article>
             </div>
-
-            <button id="instructionsBackButton">Back</button>
+            <a class="author-link" href="https://github.com/ioNihal/Game2D"
+                target="_blank" rel="noopener noreferrer">github.com/ioNihal/Game2D</a>
         </div>
 
         <!--  Pause Overlay  -->
@@ -170,8 +199,8 @@
 
         <!--  Game Over Overlay  -->
         <div id="gameOverOverlay" class="screen hidden game-over-screen">
-            <nav class="btn-group" aria-label="Game over options">
-                <button id="rematchButton">Rematch</button>
+            <nav class="btn-group" aria-label="Round results">
+                <button id="rematchButton">Next Round</button>
                 <button id="quitToMenuButton">Quit to Menu</button>
             </nav>
         </div>
@@ -188,6 +217,7 @@
         </div>
     </div>
 
+    <div id="crtGlass" aria-hidden="true"></div>
     <script type="module" src="main.js"></script>
 </body>
 

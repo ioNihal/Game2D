@@ -11,6 +11,7 @@ export const CHARACTERS = Object.freeze([PLAYER_CHARACTER, ENEMY_CHARACTER]);
 
 /** id → character config lookup. */
 export const CHARACTER_MAP = new Map(CHARACTERS.map(c => [c.id, c]));
+if (CHARACTER_MAP.size !== CHARACTERS.length) throw new Error('Duplicate character ID');
 
 /** Resolve a character config by id (returns null when unknown). */
 export function getCharacter(id) {
