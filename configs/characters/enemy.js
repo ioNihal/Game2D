@@ -1,5 +1,4 @@
-import { CONFIG } from '../config.js';
-import { BASE_SPRITES, BASE_ATTACKS, BASE_PHYSICS } from './base.js';
+import { fighterSprites, BASE_ATTACKS, BASE_PHYSICS } from './base.js';
 
 /**
  * ENEMY_CHARACTER — the AI-controlled fighter.
@@ -12,8 +11,10 @@ import { BASE_SPRITES, BASE_ATTACKS, BASE_PHYSICS } from './base.js';
 export const ENEMY_CHARACTER = Object.freeze({
     id: 'enemy',
     displayName: 'Enemy',
+    intro: { name: 'Cinder', color: '#ff3957' },
 
-    sprites: BASE_SPRITES,
+    sprites: fighterSprites('assets/animations/enemy.png'),
+    mechanics: { sparks: { hitColor: '#ff3957' } },
     attacks: BASE_ATTACKS,
     physics: { ...BASE_PHYSICS },
 
@@ -32,17 +33,15 @@ export const ENEMY_CHARACTER = Object.freeze({
         ko: Object.freeze({ ref: 'ko' }),
     }),
 
-    start: {
-        x: CONFIG.canvasWidth - 100 - BASE_PHYSICS.width,
-        facingRight: false,
-    },
-
     ai: Object.freeze({
         easy: Object.freeze({
-            preferredRange: 110,
+            chaseDelay: 32, chaseBurst: 20, chaseRest: 26,
+            preferredRange: 78,
+            hesitation: 10,
+            baitChance: 0.15,
             blockProbability: 0.25,
-            retreatProbability: 0.03,
-            jumpProbability: 0.015,
+            retreatProbability: 0.08,
+            jumpProbability: 0.04,
             reactionDelay: 18,
             mistakeChance: 0.35,
             aggressionMult: 0.6,
@@ -55,11 +54,14 @@ export const ENEMY_CHARACTER = Object.freeze({
             }),
         }),
         normal: Object.freeze({
-            preferredRange: 90,
+            chaseDelay: 24, chaseBurst: 28, chaseRest: 18,
+            preferredRange: 68,
+            hesitation: 7,
+            baitChance: 0.55,
             blockProbability: 0.5,
-            retreatProbability: 0.015,
-            jumpProbability: 0.007,
-            reactionDelay: 10,
+            retreatProbability: 0.2,
+            jumpProbability: 0.1,
+            reactionDelay: 7,
             mistakeChance: 0.18,
             aggressionMult: 1.0,
             comboWindow: 20,
@@ -71,10 +73,13 @@ export const ENEMY_CHARACTER = Object.freeze({
             }),
         }),
         hard: Object.freeze({
-            preferredRange: 70,
+            chaseDelay: 15, chaseBurst: 36, chaseRest: 12,
+            preferredRange: 62,
+            hesitation: 4,
+            baitChance: 0.85,
             blockProbability: 0.78,
-            retreatProbability: 0.005,
-            jumpProbability: 0.012,
+            retreatProbability: 0.32,
+            jumpProbability: 0.15,
             reactionDelay: 4,
             mistakeChance: 0.05,
             aggressionMult: 1.4,

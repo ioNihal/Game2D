@@ -30,6 +30,7 @@ export const CONFIG = Object.freeze({
 
     // Rounds
     roundsToWin:  2,         // first to this many round wins takes the match
+    openingMs:    3800,      // fighter showcase on menu start; 0 disables it
     roundIntroMs: 1500,      // ms before "FIGHT!" fades and combat begins
     koDelayMs:    1500,      // ms a KO'd fighter lies before the round settles
 });

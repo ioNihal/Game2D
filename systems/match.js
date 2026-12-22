@@ -7,7 +7,7 @@ const FRAME_MS = 1000 / 60;
  * intro countdown, and the KO delay. All timing is frame-based (1/60 s each)
  * so round transitions are deterministic at any refresh rate — no `setTimeout`.
  *
- * Phases: 'idle' → 'intro' → 'fighting' → ('koDelay' → 'roundEnd' | 'matchOver')
+ * Phases: 'idle' → optional 'opening' → 'intro' → 'fighting' → 'koDelay' → result
  *
  * Events emitted on the bus:
  *   match:roundStart  { round }                     — new round begins (intro)
@@ -37,6 +37,7 @@ export default class MatchSystem {
     //  Public API
 
     get isIdle() { return this.phase === 'idle'; }
+    get isOpening() { return this.phase === 'opening'; }
     get isIntro() { return this.phase === 'intro'; }
     get isFighting() { return this.phase === 'fighting'; }
     get isRoundEnd() { return this.phase === 'roundEnd'; }
@@ -47,10 +48,20 @@ export default class MatchSystem {
     get introMs() { return this._introFrames * FRAME_MS; }
 
     /** Begin a fresh match at round 1. */
-    startMatch() {
+    startMatch({ opening = true } = {}) {
         this.playerWins = 0;
         this.enemyWins = 0;
-        this._beginRound(1);
+        this._beginRound(1, opening);
+    }
+
+    get openingProgress() {
+        return 1 - this._openingFrames / Math.round(CONFIG.openingMs / FRAME_MS);
+    }
+
+    skipOpening() {
+        if (!this.isOpening) return;
+        this.phase = 'intro';
+        this._bus.emit('match:openingEnd');
     }
 
     /** Start the next round (after a settled round). */
@@ -67,7 +78,9 @@ export default class MatchSystem {
 
     /** Advance one fixed logic step (1/60 s). Call every frame from the loop. */
     update() {
-        if (this.isIntro) {
+        if (this.isOpening) {
+            if (--this._openingFrames <= 0) this.skipOpening();
+        } else if (this.isIntro) {
             this._introFrames--;
             if (this._introFrames <= 0) {
                 this.phase = 'fighting';
@@ -90,12 +103,14 @@ export default class MatchSystem {
 
     //  Internals
 
-    _beginRound(round) {
+    _beginRound(round, opening = false) {
         this.round = round;
         this.winner = null;
-        this.phase = 'intro';
+        this._openingFrames = opening ? Math.round(CONFIG.openingMs / FRAME_MS) : 0;
+        this.phase = this._openingFrames > 0 ? 'opening' : 'intro';
         this._introFrames = Math.round(CONFIG.roundIntroMs / FRAME_MS);
         this._bus.emit('match:roundStart', { round });
+        if (this.isOpening) this._bus.emit('match:openingStart');
     }
 
     _resolveRound() {

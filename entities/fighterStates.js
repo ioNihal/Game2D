@@ -165,7 +165,7 @@ export const FIGHTER_STATES = {
             if (ctx.stateTimer >= atk.recovery) {
                 ctx.attackCooldown = atk.startup + atk.active + atk.recovery + (atk.cooldownExtra ?? 0);
                 ctx.currentAttack = null;
-                return 'idle';
+                return ctx.onGround ? 'idle' : 'jump_fall';
             }
         },
     },

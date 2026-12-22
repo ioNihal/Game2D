@@ -7,11 +7,12 @@ import { ASSET_MANIFEST } from '../configs/assets.js';
 import { GAME_AUDIO } from '../configs/audio.js';
 import { getCharacter } from '../configs/characters/index.js';
 import { buildFighter } from '../entities/characterFactory.js';
-import { PLAYER_CHARACTER } from '../configs/characters/player.js';
-import { ENEMY_CHARACTER } from '../configs/characters/enemy.js';
+import { SETUP, resolveSlot } from '../configs/setup.js';
+import Mechanics from '../systems/mechanics.js';
 import AIController from '../ai/aiController.js';
 import HUD from '../render/hud.js';
 import Overlays from '../render/overlays.js';
+import Opening from '../render/opening.js';
 import FloatingText from '../render/floatingText.js';
 
 /**
@@ -61,6 +62,9 @@ export default class Game {
         this._bus.on('combat:hit', (payload) => this._onCombatHit(payload));
         this._bus.on('match:roundStart', () => this._onRoundStart());
         this._bus.on('match:roundEnd', () => this._onRoundEnd());
+        this._bus.on('ui:skipOpening', () => {
+            if (this._running && !this._paused) this._match.skipOpening();
+        });
 
         // Debug killswitch (only fires when CONFIG.debug is true)
         this._bus.on('debug:killswitch', () => {
@@ -97,27 +101,35 @@ export default class Game {
         });
 
         // Fighters built once, reused across rounds via reset()
-        this._player = buildFighter({
-            character: PLAYER_CHARACTER,
-            x: PLAYER_CHARACTER.start.x,
-            y: CONFIG.groundY - PLAYER_CHARACTER.physics.height,
+        this._playerConfig = resolveSlot(SETUP.player);
+        this._enemyConfig = resolveSlot(SETUP.enemy);
+        this._opening = new Opening(this._playerConfig, this._enemyConfig, this._assetLoader);
+        const spawn = character => buildFighter({
+            character,
+            x: character.start.x,
+            y: CONFIG.groundY - character.physics.height,
             assetLoader: this._assetLoader,
             bus: this._bus,
         });
-        this._enemy = buildFighter({
-            character: ENEMY_CHARACTER,
-            x: ENEMY_CHARACTER.start.x,
-            y: CONFIG.groundY - ENEMY_CHARACTER.physics.height,
-            assetLoader: this._assetLoader,
-            bus: this._bus,
-        });
+        this._player = spawn(this._playerConfig);
+        this._enemy = spawn(this._enemyConfig);
         this._combat.setFighters([this._player, this._enemy]);
 
         this._enemyAI = new AIController(this._enemy, this._player, {
             difficulty: this._settingsStore.difficulty,
-            characterConfig: ENEMY_CHARACTER,
+            characterConfig: this._enemyConfig,
         });
         this.setDifficulty(this._settingsStore.difficulty);
+
+        this._mechanics = new Mechanics();
+        this._mechanics.register(this._player, this._enemy, this._playerConfig, SETUP.player, this._input);
+        this._mechanics.register(this._enemy, this._player, this._enemyConfig, SETUP.enemy, this._enemyAI.getInput());
+        this._bus.on('combat:hit', hit => this._mechanics.onHit(hit));
+        this._bus.on('combat:hit', hit => this._enemyAI.onHit(hit));
+        this._debug?.attach({
+            match: this._match, player: this._player, enemy: this._enemy,
+            playerInput: this._input, enemyInput: this._enemyAI.getInput(), ai: this._enemyAI,
+        });
 
         // Difficulty is live-switchable: apply settings changes to the AI
         this._settingsStore.onChange(s => this.setDifficulty(s.difficulty));
@@ -140,12 +152,11 @@ export default class Game {
     }
 
     /**
-     * Loads images + audio, then emits game:assetsReady so the UI can enable
-     * the Start button. Individual load failures are logged but don't block —
-     * fallback placeholders keep the game playable.
+     * Only images gate the first match. Music can join once decoded.
      */
     async _preloadAll() {
-        await Promise.all([this._preloadAssets(), this._preloadAudio()]);
+        this._audioReady = this._preloadAudio();
+        await this._preloadAssets();
         this._bus.emit('game:assetsReady');
     }
 
@@ -155,7 +166,8 @@ export default class Game {
         if (this._running) return;
         this._running = true;
         this._paused = false;
-        this._match.startMatch();
+        const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        this._match.startMatch({ opening: !reducedMotion });
         this._loop.start();
         this._bus.emit('game:started');
     }
@@ -192,9 +204,11 @@ export default class Game {
     //  Difficulty (reactive to settings changes)
 
     setDifficulty(val) {
+        if (this._difficulty === val) return;
+        this._difficulty = val;
         this._enemyAI?.setDifficulty(val);
         // Enemy stats scale with difficulty; the player is never touched.
-        const stats = ENEMY_CHARACTER.ai?.[val]?.stats ?? {};
+        const stats = this._enemyConfig.ai?.[val]?.stats ?? {};
         this._enemy?.setStatMultipliers(stats);
     }
 
@@ -234,26 +248,36 @@ export default class Game {
 
     _step() {
         if (this._paused) return;
+        if (this._mechanics.consumeFreeze()) return;
 
         // Advance match timers (intro countdown, KO delay)
+        if (!this._match.isSettled) this._debug?.telemetry.beginStep();
+        const opening = this._match.isOpening;
+        const previous = opening ? this._match.openingProgress : 0;
         this._match.update();
+        if (opening && previous < 0.6 && this._match.openingProgress >= 0.6 && this._audio.has('hit')) {
+            this._audio.playSFX('hit', { volume: 0.65, playbackRate: 0.8 });
+        }
 
         // Frozen during intro and after a round settles
-        if (!this._match.isIntro && !this._match.isSettled) {
+        if (this._match.isFighting || this._match.phase === 'koDelay') {
             this._updateFighters();
             this._updateVisuals();
             this._detectKO();
         }
 
+        if (!this._match.isSettled) this._debug?.telemetry.endStep();
         this._input.update();
     }
 
     _updateFighters() {
         // Player reads physical keyboard + virtual touch via InputHandler
+        this._mechanics.update(this._player);
         this._player.update(this._input);
 
         // AI writes to its own VirtualInput, then fighter reads it
         this._enemyAI.update();
+        this._mechanics.update(this._enemy);
         this._enemy.update(this._enemyAI.getInput());
 
         // Collect + resolve hitboxes (emits combat:hit events)
@@ -281,10 +305,11 @@ export default class Game {
 
     _onRoundStart() {
         // Reuse fighters: reset to their start positions + full health
-        this._player.reset(PLAYER_CHARACTER.start.x);
-        this._enemy.reset(ENEMY_CHARACTER.start.x);
+        this._player.reset(this._playerConfig.start.x);
+        this._enemy.reset(this._enemyConfig.start.x);
         this._enemyAI.reset();
         this._combat.clear();
+        this._mechanics.reset();
 
         // Ghost HP bars
         this._playerGhostHP = this._player.health;
@@ -298,7 +323,8 @@ export default class Game {
         this._shakeX = 0;
         this._shakeY = 0;
 
-        this._audio.resumeContext().then(() => {
+        Promise.all([this._audio.resumeContext(), this._audioReady]).then(() => {
+            if (!this._running || this._match.isSettled) return;
             const track = this._resolveRoundBGM();
             if (track?.track) {
                 this._audio.playMusic(track.track, {
@@ -311,7 +337,7 @@ export default class Game {
 
     _onRoundEnd() {
         this._audio.stopMusic();
-        this._bus.emit('game:roundEnd');
+        this._bus.emit('game:roundEnd', { matchOver: this._match.isMatchOver });
     }
 
     //  Combat event side-effects (visual + audio)
@@ -336,7 +362,7 @@ export default class Game {
             this._comboTimer = 90;
         }
 
-        if (blocked) {
+        if (blocked && !ko) {
             const { key, volume } = this._resolveSFX(attacker.id, 'block');
             if (key) this._audio.playSFX(key, { volume });
         } else if (ko) {
@@ -393,6 +419,10 @@ export default class Game {
 
     _draw() {
         const ctx = this._renderer.ctx;
+        if (this._match.isOpening) {
+            this._opening.draw(ctx, this._match.openingProgress);
+            return;
+        }
 
         this._renderer.beginWorld(this._shakeX, this._shakeY);
 
@@ -402,6 +432,7 @@ export default class Game {
         // Fighters
         if (this._player) this._player.draw(ctx);
         if (this._enemy) this._enemy.draw(ctx);
+        this._mechanics.draw(ctx);
 
         // Floating texts
         for (const ft of this._floatingTexts) ft.draw(ctx);

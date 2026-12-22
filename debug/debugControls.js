@@ -1,4 +1,5 @@
 import { CONFIG } from '../configs/config.js';
+import Telemetry from './telemetry.js';
 
 /**
  * DebugControls — killswitch and hitbox visualization, only active when
@@ -18,9 +19,15 @@ export default class DebugControls {
         if (!CONFIG.debug) return;
 
         window.addEventListener('keydown', e => {
+            if (e.repeat) return;
+            if (e.code === 'KeyT') this.telemetry?.toggle();
             if (e.code === 'KeyL') this._killswitch();
             if (e.code === 'KeyB') this.toggleHitboxDebug();
         });
+    }
+
+    attach(context) {
+        if (CONFIG.debug) this.telemetry = new Telemetry(this._bus, context);
     }
 
     _killswitch() {

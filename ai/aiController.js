@@ -1,327 +1,240 @@
-/**
- * VirtualInput — a lightweight action buffer the AI writes to.
- * Mirrors the InputHandler query interface (isDown / justPressed) so the
- * fighter's state machine works identically whether driven by a human or AI.
- */
+import { CONFIG } from '../configs/config.js';
+import { aabbOverlap } from '../utils/math.js';
+
+// Commit one complete input sample per tick, even during stun and recovery.
+// Releasing a button must clear its edge before another press can fire.
 class VirtualInput {
-    constructor() {
-        /** @type {Record<string, boolean>} */
-        this._held = {};
-        /** @type {Record<string, boolean>} */
-        this._justPressed = {};
-        /** @type {Record<string, boolean>} */
-        this._prev = {};
-    }
-
-    isDown(action) { return !!this._held[action]; }
-    justPressed(action) { return !!this._justPressed[action]; }
-
-    down(action) { this._held[action] = true; }
-    up(action) { this._held[action] = false; }
-
-    /** Snapshot for rising-edge detection — call once per frame AFTER the fighter reads input. */
-    update() {
-        for (const key of Object.keys(this._held)) {
-            this._justPressed[key] = this._held[key] && !this._prev[key];
-        }
-        this._prev = { ...this._held };
+    constructor() { this.reset(); }
+    reset() { this.held = new Set(); this.previous = new Set(); }
+    isDown(action) { return this.held.has(action); }
+    justPressed(action) { return this.held.has(action) && !this.previous.has(action); }
+    apply(actions) {
+        this.previous = this.held;
+        this.held = new Set(actions);
     }
 }
 
-//  Per-difficulty tuning defaults (overridden by the enemy's `ai` config block) 
-const DEFAULT_TUNING = Object.freeze({
-    preferredRange: 90,
-    blockProbability: 0.5,
-    retreatProbability: 0.01,
-    jumpProbability: 0.005,
-    reactionDelay: 8,
-    mistakeChance: 0.15,
-    aggressionMult: 1.0,
-    comboWindow: 20,
-});
+const DEFAULTS = {
+    preferredRange: 67, reactionDelay: 7, mistakeChance: 0.15,
+    blockProbability: 0.55, retreatProbability: 0.15, jumpProbability: 0.05,
+    aggressionMult: 1, comboWindow: 20, baitChance: 0.4, hesitation: 6,
+    chaseDelay: 24, chaseBurst: 28, chaseRest: 18, spacing: 38,
+};
 
-/**
- * AIController — drives an enemy fighter through a VirtualInput buffer.
- *
- * Instead of manipulating fighter state directly, the AI presses semantic
- * actions (moveLeft, moveRight, jump, block, lightPunch, heavyPunch,
- * sweepKick) and the fighter's own state machine resolves them exactly as
- * it would for a human player.
- *
- * Difficulty tuning is merged from three sources (last wins):
- *   1. DEFAULT_TUNING (hardcoded)
- *   2. The character config's `ai` block (per-difficulty overrides)
- *   3. SettingsStore difficulty (live-switchable)
- *
- * AI States:
- *   approach  — close the gap until preferred attack range is reached
- *   pressure  — in range; attacks and follows up on hits
- *   defensive — opponent is attacking nearby; block or jump back
- *   retreat   — temporarily back away to reset spacing
- *   punish    — opponent just finished a whiffed attack; go in hard
- */
 export default class AIController {
-    /**
-     * @param {import('../entities/fighter.js').default} fighter
-     * @param {import('../entities/fighter.js').default} opponent
-     * @param {{ difficulty?: string, characterConfig?: object }} [opts]
-     */
-    constructor(fighter, opponent, opts = {}) {
+    constructor(fighter, opponent, { characterConfig = {}, difficulty = 'normal' } = {}) {
         this.fighter = fighter;
         this.opponent = opponent;
-        this._characterConfig = opts.characterConfig ?? {};
-
-        // VirtualInput the fighter will read each frame
+        this._config = characterConfig;
         this._input = new VirtualInput();
-
-        // Merged tuning (apply defaults → config → difficulty)
-        this._tuning = { ...DEFAULT_TUNING };
-        this._applyCharacterTuning();
-        this.setDifficulty(opts.difficulty ?? 'normal');
-
-        // Internal AI state
-        this._aiState = 'approach';
-        this._stateTimer = 0;
-        this._reactionTimer = 0;
-        this._comboTimer = 0;
-        this._retreatTimer = 0;
-        this._blockHold = 0;        // frames to keep block held
-        this._prevOpponentHealth = opponent.health;
-
-        // Active attack being tracked (for follow-up decisions)
-        this._activeAttack = null;
+        this.setDifficulty(difficulty);
+        this.reset();
     }
 
-    //  Difficulty 
-
-    /** Returns the VirtualInput buffer for the current frame. */
     getInput() { return this._input; }
 
     setDifficulty(level) {
-        // Merge: defaults → character config → difficulty-specific overrides
-        this._applyCharacterTuning();
-        const diffOverrides = this._characterConfig.ai?.[level] ?? {};
-        Object.assign(this._tuning, diffOverrides);
-    }
-
-    /** Apply the character config's `ai` block (non-difficulty-specific keys). */
-    _applyCharacterTuning() {
-        const aiCfg = this._characterConfig.ai ?? {};
-        const { easy, normal, hard, ...base } = aiCfg;
-        Object.assign(this._tuning, base);
+        const { easy, normal, hard, ...base } = this._config.ai ?? {};
+        this._tuning = { ...DEFAULTS, ...base, ...({ easy, normal, hard })[level] };
     }
 
     reset() {
-        this._aiState = 'approach';
-        this._stateTimer = 0;
-        this._reactionTimer = 0;
-        this._comboTimer = 0;
-        this._retreatTimer = 0;
-        this._blockHold = 0;
-        this._activeAttack = null;
-        this._prevOpponentHealth = this.opponent.health;
-        this._releaseAll();
+        this._input.reset();
+        this.intent = 'approach';
+        this._lastMove = null;
+        this._guardReads = 0;
+        this._threatAge = 0;
+        this._defense = null;
+        this._retreat = 0;
+        this._guard = 0;
+        this._followUp = 0;
+        this._wait = null;
+        this._triedJump = false;
+        this._wasLeaving = false;
+        this._chaseWait = 0;
+        this._chaseSteps = 0;
     }
 
-    //  Main update 
+    // Learn from confirmed results, not from the player's input buffer.
+    onHit({ attacker, blocked }) {
+        if (attacker !== this.fighter) {
+            this._retreat = 0;
+            this._wait = null;
+            return;
+        }
+        if (blocked) {
+            this._guardReads = Math.min(3, this._guardReads + 1);
+        } else {
+            this._guardReads = Math.max(0, this._guardReads - 1);
+            this._followUp = this._tuning.comboWindow;
+        }
+    }
 
     update() {
-        const f = this.fighter;
         const p = this.opponent;
-        const t = this._tuning;
+        const threat = p.state === 'attack_startup' || p.state === 'attack_active';
+        this._threatAge = threat ? this._threatAge + 1 : 0;
+        if (!threat) this._defense = null;
+        this._input.apply(this._decide());
+    }
 
-        // Dead — no decisions
-        if (f.state === 'ko') return;
-        // Mid-attack — let it play out
-        if (['attack_startup', 'attack_active', 'attack_recovery'].includes(f.state)) return;
-        // Hitstun — physics handles recovery
-        if (f.state === 'hitstun' && f.stunTimer > 0) return;
-        // In the air — no decisions while airborne
-        if (f.state === 'jump_rise' || f.state === 'jump_fall') return;
+    _act(intent, ...actions) {
+        this.intent = intent;
+        return actions;
+    }
 
-        // Tick timers
-        this._stateTimer++;
-        if (this._reactionTimer > 0) this._reactionTimer--;
-        if (this._comboTimer > 0) this._comboTimer--;
-        if (this._retreatTimer > 0) this._retreatTimer--;
+    _decide() {
+        const f = this.fighter, p = this.opponent, t = this._tuning;
+        const dx = p.x + p.width / 2 - f.x - f.width / 2;
+        const distance = Math.abs(dx);
+        const toward = dx > 0 ? 'moveRight' : 'moveLeft';
+        const away = dx > 0 ? 'moveLeft' : 'moveRight';
+        const space = dx > 0 ? f.x : CONFIG.canvasWidth - f.width - f.x;
+        const canRetreat = space > f.getWalkSpeed() * 4;
 
-        // Handle block hold release
-        if (this._blockHold > 0) {
-            this._blockHold--;
-            if (this._blockHold <= 0) {
-                this._input.up('block');
+        // React to actual movement, not a held direction against a wall.
+        const leaving = p.state === 'walk' && dx * p.vx > 0 &&
+            (p.vx > 0 ? p.x + p.width < CONFIG.canvasWidth : p.x > 0);
+        if (leaving && !this._wasLeaving && this._chaseWait === 0) {
+            this._chaseWait = t.chaseDelay;
+            this._chaseSteps = 0;
+        }
+        this._wasLeaving = leaving;
+        if (!leaving) this._chaseSteps = 0;
+        if (this._chaseWait > 0) this._chaseWait--;
+
+        if (f.state === 'ko' || p.state === 'ko') return this._act('finished');
+        if (f.state.startsWith('attack_')) return this._act('committed');
+        if (f.stunTimer || f.state === 'hitstun') {
+            return f.state === 'block' ? this._act('guard', 'block') : this._act('stunned');
+        }
+        if (!f.onGround) {
+            if (!f.attackCooldown && this._moves(true).length) return this._act('air strike', 'lightPunch');
+            return this._act('airborne');
+        }
+
+        // Roll once per threat, after seeing the attack for the reaction delay.
+        if (this._threatAge > t.reactionDelay && distance < t.preferredRange + 50) {
+            if (!this._defense) {
+                this._defense = Math.random() < t.mistakeChance ? 'miss'
+                    : (!canRetreat || Math.random() < t.blockProbability ? 'guard' : 'evade');
             }
-            return; // hold position while blocking
+            if (this._defense === 'guard') return this._act('guard', 'block');
+            if (this._defense === 'evade' && canRetreat) return this._act('evade', away);
         }
 
-        // Detect landed hit (opponent HP dropped)
-        if (p.health < this._prevOpponentHealth) {
-            this._comboTimer = t.comboWindow;
+        const recovering = p.state === 'attack_recovery';
+        const followUp = this._followUp > 0;
+        if (followUp && !f.attackCooldown) this._followUp--;
+        if (this._guard > 0 && !recovering) {
+            this._guard--;
+            return this._act('bait', 'block');
         }
-        this._prevOpponentHealth = p.health;
+        if (this._retreat > 0 && canRetreat && !recovering) {
+            this._retreat--;
+            return this._act('retreat', away);
+        }
+        this._retreat = this._guard = 0;
 
-        // Difficulty-based mistake chance
-        if (Math.random() < t.mistakeChance) return;
-
-        const dx = p.x - f.x;
-        const absDx = Math.abs(dx);
-        const panicking = f.health / f.maxHealth < 0.3;
-
-        //  Choose AI state 
-
-        const opponentAttacking = ['attack_startup', 'attack_active'].includes(p.state);
-        if (opponentAttacking && absDx < t.preferredRange + 30 && !panicking) {
-            this._transitionTo('defensive');
-        } else if (p.state === 'attack_recovery' && absDx < t.preferredRange + 40) {
-            this._transitionTo('punish');
-        } else if (this._comboTimer > 0 && absDx <= t.preferredRange) {
-            this._transitionTo('pressure');
-        } else if (absDx <= t.preferredRange) {
-            this._transitionTo('pressure');
+        if (distance < t.spacing && canRetreat && !recovering && !leaving) {
+            this._retreat = Math.ceil((t.preferredRange - distance) / f.getWalkSpeed());
+            return this._act('retreat', away);
+        }
+        if (!recovering && !this._threatAge && (leaving || distance > t.preferredRange)) {
+            if (this._chaseWait > 0) return this._act('hold ground');
+            if (leaving && ++this._chaseSteps > t.chaseBurst) {
+                this._chaseSteps = 0;
+                this._chaseWait = t.chaseRest;
+                return this._act('hold ground');
+            }
         } else {
-            if (!panicking && this._retreatTimer > 0) {
-                this._transitionTo('retreat');
-            } else {
-                this._transitionTo('approach');
+            this._chaseWait = 0;
+        }
+
+        if (distance > t.preferredRange + 40) {
+            this._wait = null;
+            if (!this._triedJump && f.state === 'walk' && distance < t.preferredRange + 110) {
+                this._triedJump = true;
+                if (Math.random() < t.jumpProbability) return this._act('jump in', toward, 'jump');
+            }
+            return this._act('approach', toward);
+        }
+        this._triedJump = false;
+        if (distance > 2 && f.facingRight !== (dx > 0)) return this._act('turn', toward);
+
+        if (f.attackCooldown > 0 && !followUp) {
+            if (this.intent === 'committed' && canRetreat && Math.random() < t.retreatProbability) {
+                this._retreat = 5;
+                return this._act('retreat', away);
+            }
+            return distance > t.preferredRange ? this._act('approach', toward) : this._act('cover', 'block');
+        }
+
+        const moves = this._moves(false);
+        if (!moves.length || (distance > t.preferredRange && !recovering)) {
+            return distance > 12 ? this._act('approach', toward) : this._act('wait');
+        }
+        // Stop walking before striking: walk velocity otherwise carries through
+        // the entire attack, often taking the fighter past the target.
+        if (f.state !== 'idle' || f.attackCooldown > 0) return this._act('plant');
+
+        if (recovering && p.currentAttack) {
+            const left = p.currentAttack.recovery - p.stateTimer;
+            const punish = moves.filter(m => m.attack.startup + m.attack.hitFrame <= left)
+                .sort((a, b) => b.attack.damage - a.attack.damage)[0];
+            if (punish && Math.random() >= t.mistakeChance) return this._strike(punish, 'punish');
+        }
+
+        if (this._wait === null) {
+            const mistake = Math.random() < t.mistakeChance;
+            this._wait = followUp ? 0 : Math.floor(Math.random() * t.hesitation / t.aggressionMult)
+                + (mistake ? t.reactionDelay : 0);
+            // A single feint per approach. Never loop forever against held block.
+            if (p.state === 'block' && Math.random() < t.baitChance * this._guardReads / 3) {
+                this._guard = 5 + Math.floor(Math.random() * 9);
+                return this._act('bait', 'block');
             }
         }
-
-        //  Execute current AI state 
-
-        switch (this._aiState) {
-            case 'approach': this._doApproach(f, dx, absDx); break;
-            case 'pressure': this._doPressure(f, absDx); break;
-            case 'defensive': this._doDefensive(f, dx); break;
-            case 'retreat': this._doRetreat(f, dx); break;
-            case 'punish': this._doPunish(f); break;
+        if (this._wait > 0) {
+            this._wait--;
+            return this._act('wait');
         }
-
-        // Face the opponent (via movement direction)
-        if (f.state !== 'block') {
-            f.facingRight = dx > 0;
-        }
-
-        // Sync virtual input update for justPressed detection
-        this._input.update();
+        const weighted = moves.map(move => {
+            const a = move.attack;
+            let weight = a.aiWeight ?? 1;
+            if (a.name === this._lastMove && moves.length > 1) weight *= 0.35;
+            if (p.state === 'block' && a.big) weight *= 1 + this._guardReads;
+            if (followUp || this._threatAge) weight /= a.startup + 1;
+            return { move, weight };
+        });
+        let roll = Math.random() * weighted.reduce((sum, item) => sum + item.weight, 0);
+        const choice = weighted.find(item => (roll -= item.weight) <= 0);
+        return this._strike(choice.move, followUp ? 'follow up' : 'pressure');
     }
 
-    //  State transitions 
-
-    _transitionTo(newState) {
-        if (this._aiState !== newState) {
-            this._aiState = newState;
-            this._stateTimer = 0;
-        }
+    _strike(move, intent) {
+        this._wait = null;
+        this._lastMove = move.attack.name;
+        this._followUp = 0;
+        return this._act(intent, move.action);
     }
 
-    //  Release all held actions 
-
-    _releaseAll() {
-        this._input.up('moveLeft');
-        this._input.up('moveRight');
-        this._input.up('jump');
-        this._input.up('block');
-        this._input.up('lightPunch');
-        this._input.up('heavyPunch');
-        this._input.up('sweepKick');
-    }
-
-    //  AI state behaviours — all emit actions via VirtualInput 
-
-    _doApproach(f, dx, absDx) {
-        const t = this._tuning;
-
-        // Occasionally jump forward
-        if (Math.random() < t.jumpProbability && f.onGround) {
-            this._releaseAll();
-            this._input.down(dx > 0 ? 'moveRight' : 'moveLeft');
-            this._input.down('jump');
-            return;
+    // Use the actual move bindings and mirrored hitboxes rather than a fixed
+    // distance threshold that can leave short punches swinging at empty air.
+    _moves(air) {
+        const f = this.fighter;
+        const target = this.opponent.getHurtboxBounds();
+        const actions = air ? ['airPunch'] : ['lightPunch', 'heavyPunch', 'sweepKick'];
+        const moves = [];
+        for (const action of actions) {
+            const name = this._config.controls?.[action] ?? action;
+            const a = f.attacks.find(move => move.name === name);
+            if (!a || a.allowAI === false || (!air && a.aiAirOnly)) continue;
+            const x = f.x + (f.facingRight ? a.offsetX : f.width - a.offsetX - a.width);
+            if (aabbOverlap({ x, y: f.y + a.offsetY, width: a.width, height: a.height }, target)) {
+                moves.push({ action, attack: a });
+            }
         }
-
-        // Walk toward opponent
-        this._releaseAll();
-        this._input.down(dx > 0 ? 'moveRight' : 'moveLeft');
-    }
-
-    _doPressure(f, absDx) {
-        const t = this._tuning;
-
-        if (f.attackCooldown > 0) {
-            this._releaseAll();
-            return;
-        }
-
-        const attack = this._choosePressureAttack(absDx);
-        if (attack) {
-            this._releaseAll();
-            this._input.down(attack);
-        } else {
-            this._releaseAll();
-        }
-    }
-
-    _doDefensive(f, dx) {
-        const t = this._tuning;
-
-        if (this._reactionTimer > 0) return;
-
-        if (Math.random() < t.blockProbability && f.onGround) {
-            this._releaseAll();
-            this._input.down('block');
-            this._blockHold = 20; // hold block for ~20 frames
-        } else {
-            // Jump back
-            this._releaseAll();
-            this._input.down(dx > 0 ? 'moveLeft' : 'moveRight');
-            this._input.down('jump');
-            this._retreatTimer = 30;
-        }
-        this._reactionTimer = t.reactionDelay;
-    }
-
-    _doRetreat(f, dx) {
-        if (this._retreatTimer <= 0) return;
-        this._releaseAll();
-        this._input.down(dx > 0 ? 'moveLeft' : 'moveRight');
-    }
-
-    _doPunish(f) {
-        if (f.attackCooldown > 0) {
-            this._releaseAll();
-            return;
-        }
-        const punishMove = this._aiAttacks().find(a => a.aiPunish)
-            ?? this._aiAttacks().find(a => a.name === 'heavyPunch')
-            ?? this._aiAttacks()[0];
-        if (punishMove) {
-            this._releaseAll();
-            this._input.down(punishMove.name === 'heavyPunch' ? 'heavyPunch' : punishMove.name);
-        }
-    }
-
-    //  Attack selection 
-
-    _aiAttacks() {
-        return this.fighter.attacks.filter(a => a.allowAI !== false);
-    }
-
-    _choosePressureAttack(absDx) {
-        const t = this._tuning;
-
-        // Pool = AI-usable attacks, excluding strictly-air moves.
-        const pool = this._aiAttacks()
-            .filter(a => !a.aiAirOnly)
-            .sort((a, b) => (a.aiPriority ?? Infinity) - (b.aiPriority ?? Infinity));
-        if (pool.length === 0) return null;
-
-        // Pick by absolute thresholds (old heavy/sweep/light tiers); the
-        // first attack whose aiPriority exceeds the roll wins. Default Infinity
-        // entries are the catch-all filler.
-        const roll = Math.random() * t.aggressionMult;
-        for (const a of pool) {
-            if (roll < (a.aiPriority ?? Infinity)) return a.name;
-        }
-        return pool[pool.length - 1].name;
+        return moves;
     }
 }

@@ -46,6 +46,49 @@ body {
     max-height: 100%;
 }
 
+/* CRT glass covers both the canvas and the HTML menus. */
+.crt #gameContainer {
+    filter: url(#crtBend);
+    border-radius: 3.5% / 5%;
+    overflow: hidden;
+}
+
+#crtGlass { display: none; }
+
+.crt #crtGlass {
+    display: block;
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 100;
+    overflow: hidden;
+    border-radius: 3.5% / 5%;
+    background:
+        repeating-linear-gradient(transparent 0 2px, rgb(0 0 16 / 17%) 2px 3px),
+        radial-gradient(ellipse at center, transparent 52%, rgb(3 0 14 / 38%) 100%);
+    box-shadow: inset 0 0 3vmin #05030dcc;
+}
+
+#crtGlass::after {
+    content: '';
+    position: absolute;
+    inset: -160px;
+    background-image: var(--grain);
+    opacity: 0.055;
+    animation: crtGrain 0.48s steps(1) infinite;
+}
+
+@keyframes crtGrain {
+    20% { transform: translate(71px, -53px); }
+    40% { transform: translate(-24px, 112px); }
+    60% { transform: translate(117px, 18px); }
+    80% { transform: translate(-85px, -77px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #crtGlass::after { animation: none; }
+}
+
 /*  Screen base (menus & overlays)  */
 
 .screen {
@@ -87,7 +130,33 @@ body {
 }
 
 .game-over-screen .btn-group {
+    position: absolute;
+    top: 62%;
+    left: 50%;
+    transform: translateX(-50%);
+    flex-direction: row;
+    gap: 1rem;
+    white-space: nowrap;
     pointer-events: all;
+}
+
+.game-over-screen button {
+    font-size: clamp(1.25rem, 4vh, 1.8rem);
+    min-height: 44px;
+    color: #ede9fe;
+    background: #211737;
+    border: 1px solid #8974ab;
+}
+
+#rematchButton {
+    background: #c4b5fd;
+    color: #1e1036;
+    text-shadow: none;
+}
+
+.game-over-screen button:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 3px;
 }
 
 /*  Hidden utility  */
@@ -121,15 +190,6 @@ body {
     letter-spacing: 6px;
     color: #e9d5ff;
     text-shadow: 0 0 20px rgba(168, 85, 247, 0.5);
-}
-
-#settingsScreen h2,
-#instructionsScreen h2 {
-    font-size: 2.4rem;
-    letter-spacing: 8px;
-    margin: 0 0 1.5rem 0;
-    color: #e9d5ff;
-    text-shadow: 0 0 15px rgba(168, 85, 247, 0.4);
 }
 
 /*  Buttons  */
@@ -169,6 +229,22 @@ button:active {
 }
 
 /*  Pause button (top-center in-game)  */
+#skipOpening {
+    position: absolute;
+    bottom: 4%;
+    right: 4%;
+    z-index: 6;
+    min-height: 44px;
+    padding: 6px 18px;
+    font-size: clamp(1.25rem, 3vh, 1.7rem);
+    color: white;
+    background: #100e22ed;
+    border: 1px solid #cec3ff;
+    letter-spacing: 1px;
+}
+
+#skipOpening:focus-visible { outline: 2px solid #fff; }
+
 
 .pause-button {
     position: absolute;
@@ -205,158 +281,258 @@ button:active {
 
 /*  Settings screen  */
 
-#settingsScreen {
-    background-image:
-        linear-gradient(to right, rgba(0, 0, 0, 0.88) 40%, rgba(0, 0, 0, 0.4)),
-        url('./assets/splash.png');
-    justify-content: flex-start;
-    padding-top: 3rem;
+#settingsScreen, #instructionsScreen {
+    --row: clamp(62px, 10vh, 82px);
+    align-items: center;
+    justify-content: center;
+    padding: 5vh 5vw;
+    animation: none;
+    background-image: linear-gradient(115deg, #08071afc, #120d29e8 60%, #210b37d9), url('./assets/splash.png');
+}
+
+.settings-header, .settings-form {
+    width: min(100%, 950px);
+}
+
+.settings-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: clamp(16px, 5vh, 52px);
+}
+
+.settings-header h2 {
+    margin: 0;
+    font: 400 clamp(3rem, 9vh, 5.5rem)/1 'Jersey 10', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 3px;
+    text-shadow: 0 4px #692ab9, 0 0 24px #a65aff77;
+}
+
+.settings-header svg {
+    width: 1em;
+    height: 1em;
+    stroke: currentColor;
+    stroke-width: 2;
+    fill: none;
+}
+
+.settings-header button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 18px;
+    color: white;
+    border: 1px solid #ab8bde;
+    background: #352050;
+    font-size: 1.5rem;
+}
+
+#settingsScreen :focus-visible, #instructionsScreen :focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
 }
 
 .settings-form {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-    margin-left: 0.5rem;
-    margin-bottom: 1rem;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: clamp(24px, 6vw, 76px);
+    padding: 5px;
+    overflow-y: auto;
+    scrollbar-color: #9861d5 #160f27;
+    scrollbar-width: thin;
+    font-size: clamp(1.25rem, 2.4vw, 1.75rem);
 }
 
-.settings-form label {
-    margin-top: 10px;
-    font-size: 1.2rem;
-    letter-spacing: 4px;
-    color: #c4b5fd;
+.settings-form fieldset {
+    --accent: #59e9ff;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto repeat(3, calc(var(--row) / 2) calc(var(--row) / 2)) var(--row);
+    align-items: center;
+    align-content: start;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    margin: 0;
 }
 
-.checkbox-label {
+.settings-form fieldset:last-child {
+    --accent: #d4a4ff;
+    grid-template-rows: auto repeat(4, var(--row));
+}
+
+.settings-form legend {
+    float: left;
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: 10px;
-    cursor: pointer;
-    margin-top: 12px !important;
+    color: var(--accent);
+    font-size: 1.22em;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    padding: 0 0 8px;
+    border-bottom: 2px solid currentColor;
+    margin-bottom: 12px;
 }
 
-.checkbox-label input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    accent-color: #a855f7;
+.settings-form label { cursor: pointer; }
+.settings-form output { color: var(--accent); text-align: right; }
+.settings-form input { margin: 0; }
+
+.settings-form input[type="checkbox"] {
+    appearance: none;
+    justify-self: end;
+    width: 58px;
+    height: 44px;
+    padding: 10px 0;
+    background: #514465 content-box;
     cursor: pointer;
+}
+
+.settings-form input[type="checkbox"]::before {
+    content: '';
+    display: block;
+    width: 22px;
+    height: 18px;
+    margin: 3px;
+    background: white;
+}
+
+.settings-form input[type="checkbox"]:checked { background-color: var(--accent); }
+.settings-form input[type="checkbox"]:checked::before {
+    transform: translateX(30px);
+    background: #161028;
 }
 
 .settings-form input[type="range"] {
-    width: 220px;
-    accent-color: #a855f7;
+    grid-column: 1 / -1;
+    appearance: none;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    background: linear-gradient(to right, var(--accent) var(--volume), #514465 var(--volume)) center / 100% 7px no-repeat;
     cursor: pointer;
+}
+
+.settings-form input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 22px;
+    background: white;
+    box-shadow: 0 0 12px #59e9ff88;
+}
+
+.settings-form input[type="range"]::-moz-range-thumb {
+    width: 16px;
+    height: 22px;
+    background: white;
+    border: 0;
+    border-radius: 0;
 }
 
 .settings-form select {
-    padding: 8px 14px;
-    background: rgba(255, 255, 255, 0.06);
-    color: #e9d5ff;
-    border: 1px solid rgba(168, 85, 247, 0.3);
-    border-radius: 6px;
-    font-family: 'Jersey 10', sans-serif;
-    font-size: 1.1rem;
-    outline: none;
+    padding: 6px 10px;
+    width: clamp(145px, 17vw, 200px);
+    min-height: 44px;
+    background: #291e40;
+    color: #f8f1ff;
+    border: 1px solid #8564bc;
+    border-radius: 4px;
+    font: inherit;
+    font-size: 0.92em;
     cursor: pointer;
-    transition: border-color 0.15s;
-    backdrop-filter: blur(4px);
 }
 
-.settings-form select:hover,
-.settings-form select:focus {
-    border-color: rgba(168, 85, 247, 0.7);
+.settings-form select:hover { border-color: var(--accent); }
+#parallaxStatus { grid-column: 1 / -1; }
+
+@media (max-width: 539px) {
+    .settings-form { grid-template-columns: 1fr; }
 }
 
-#settingsBackButton {
-    margin-top: 0.5rem;
-    flex: 0;
+@media (max-height: 500px) {
+    #settingsScreen, #instructionsScreen { --row: clamp(48px, 14vh, 62px); padding: 3vh 4vw; }
+    .settings-header { margin-bottom: 6px; }
+    .settings-header h2 { font-size: 2.5rem; }
+    .settings-form { gap: 4vw; font-size: 1.2rem; }
+    .settings-form legend { margin-bottom: 5px; padding-bottom: 4px; }
+    .settings-form select { padding: 4px 6px; width: 134px; }
+}
+
+@media (min-width: 540px) and (max-width: 650px) {
+    .settings-form { font-size: 1.1rem; gap: 3vw; }
+    .settings-form select { width: 118px; padding-inline: 4px; }
 }
 
 /*  Instructions screen  */
 
-#instructionsScreen {
-    background-image:
-        linear-gradient(to right, rgba(0, 0, 0, 0.88) 40%, rgba(0, 0, 0, 0.4)),
-        url('./assets/splash.png');
-    justify-content: flex-start;
-    padding-top: 3rem;
+#instructionsScreen .settings-header {
+    margin-bottom: 1vh;
+    gap: clamp(8px, 2vw, 20px);
+}
+
+#scrollToggle {
+    margin-left: auto;
+    justify-content: center;
+    min-width: 7em;
+    color: #79edff;
+    border-color: #4598b1;
+    background: #0e253d;
+}
+
+#aboutRoll {
+    width: min(100%, 720px);
+    flex: 1;
     overflow-y: auto;
-    gap: 0;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    mask-image: linear-gradient(transparent, black 9%, black 91%, transparent);
+    text-align: center;
+    color: #ede8ff;
+    font: 1.05rem/1.55 system-ui, sans-serif;
 }
 
-#instructionsScreen p {
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 0.9rem;
-    line-height: 1.6;
-    color: rgba(220, 200, 255, 0.85);
-    margin: 0 0 6px 0;
-    max-width: 480px;
+.about-copy {
+    padding: clamp(36px, 9vh, 90px) 5% 60px;
+    min-height: 100%;
+    border-bottom: 2px dashed #b084ee66;
 }
 
-#instructionsScreen strong {
-    color: #f0abfc;
+.about-copy h3, .about-copy h4, .about-copy strong {
+    margin: 0;
+    font: 400 clamp(2.5rem, 6vw, 4.75rem)/1 'Jersey 10', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: #fff;
+    text-shadow: 0 4px #762acc, 0 0 30px #b766ff77;
 }
+
+.about-copy h4 {
+    margin: 48px 0 16px;
+    font-size: 2.25rem;
+    color: #62eaff;
+    text-shadow: 0 0 16px #00ddff66;
+}
+
+.about-copy p { max-width: 52ch; margin: 16px auto; }
 
 .controls-table {
     border-collapse: collapse;
-    margin: 0.5rem 0 1.2rem 0;
-    font-size: 0.9rem;
-    font-family: system-ui, sans-serif;
-}
-
-.controls-table th,
-.controls-table td {
-    padding: 4px 16px 4px 0;
+    margin: 0 auto 24px;
+    width: min(100%, 410px);
     text-align: left;
-    color: rgba(220, 200, 255, 0.85);
-    border: none;
 }
 
-.controls-table th {
-    color: #c084fc;
-    letter-spacing: 2px;
-    font-size: 0.8rem;
-    text-transform: uppercase;
-    padding-bottom: 8px;
+.controls-table th, .controls-table td {
+    padding: 8px;
+    border-bottom: 1px solid #987bc940;
 }
 
-#instructionsBackButton {
-    margin-top: 1rem;
-    flex: 0;
-}
-
-/*  About page  */
-
-.about-cards {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 12px;
-    margin: 0 0 1.2rem 0;
-    max-width: 720px;
-}
-
-.about-card {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(168, 85, 247, 0.25);
-    border-radius: 8px;
-    padding: 12px 14px;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 0.8rem;
-    line-height: 1.5;
-    color: rgba(220, 200, 255, 0.85);
-    backdrop-filter: blur(4px);
-}
-
-.about-card-title {
-    display: block;
-    font-family: 'Jersey 10', sans-serif;
-    font-size: 1.1rem;
-    letter-spacing: 2px;
-    color: #f0abfc;
-    margin-bottom: 4px;
-}
+.controls-table th { color: #dab4ff; }
+.controls-table :is(td, th):last-child { text-align: right; }
 
 .controls-table kbd {
     display: inline-block;
@@ -369,65 +545,24 @@ button:active {
     border-radius: 4px;
     color: #f0e6ff;
     font-family: system-ui, sans-serif;
-    font-size: 0.75rem;
+    font-size: 1rem;
     line-height: 1.2;
     text-align: center;
 }
 
-.tips-list {
-    margin: 0 0 1.2rem 0;
-    padding-left: 1.2rem;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 0.9rem;
-    line-height: 1.6;
-    color: rgba(220, 200, 255, 0.85);
-    max-width: 480px;
-}
-
-.tips-list li {
-    margin-bottom: 4px;
-}
-
-.author-card {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    margin: 1rem 0;
-    padding: 12px 16px;
-    max-width: 360px;
-    background: rgba(168, 85, 247, 0.08);
-    border: 1px solid rgba(168, 85, 247, 0.35);
-    border-radius: 8px;
-}
-
-.author-name {
-    font-family: 'Jersey 10', sans-serif;
-    font-size: 1.6rem;
-    letter-spacing: 3px;
-    color: #f0e6ff;
-}
-
 .author-link {
-    font-family: system-ui, sans-serif;
-    font-size: 0.85rem;
-    color: #c084fc;
-    text-decoration: none;
-    border-bottom: 1px solid transparent;
-    transition: color 0.15s, border-color 0.15s;
+    font-size: 1.4rem;
+    padding: 10px;
+    color: #cfaaff;
+    text-underline-offset: 4px;
 }
 
-.author-link:hover {
-    color: #f0abfc;
-    border-color: rgba(168, 85, 247, 0.6);
-}
+.author-link:hover { color: white; }
 
-#instructionsScreen .author-line {
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 0.8rem;
-    line-height: 1.5;
-    color: rgba(220, 200, 255, 0.7);
-    margin: 2px 0 0 0;
+@media (max-width: 540px) {
+    #instructionsScreen .settings-header { flex-wrap: wrap; }
+    #instructionsScreen .settings-header h2 { font-size: 2rem; }
+    #instructionsScreen button { font-size: 1.15rem; padding: 4px 8px; }
 }
 
 /*  Mobile controls  */
@@ -551,54 +686,9 @@ button:active {
         left: 32px;
     }
 
-    #settingsScreen h2,
-    #instructionsScreen h2 {
-        font-size: 1.6rem;
-        letter-spacing: 4px;
-    }
-
     button {
         font-size: 1.2rem;
         padding: 6px 14px;
-    }
-
-    .settings-form {
-        max-height: 65dvh;
-        overflow-y: auto;
-    }
-
-    .settings-form label {
-        font-size: 0.9rem;
-        letter-spacing: 3px;
-    }
-
-    .about-cards {
-        grid-template-columns: 1fr;
-        max-width: 420px;
-        gap: 8px;
-    }
-
-    .about-card {
-        padding: 8px 12px;
-        font-size: 0.75rem;
-    }
-
-    .about-card-title {
-        font-size: 0.95rem;
-    }
-
-    .controls-table {
-        font-size: 0.8rem;
-    }
-
-    .controls-table kbd {
-        min-width: 18px;
-        padding: 1px 6px;
-        font-size: 0.7rem;
-    }
-
-    .author-card {
-        padding: 10px 14px;
     }
 
     .touch-button {
@@ -642,3 +732,12 @@ button:active {
         bottom: 150px;
     }
 }
+
+#parallaxStatus {
+    max-width: min(330px, 75vw);
+    line-height: 1.4;
+    font-size: 1.15rem;
+    color: #e9d5ff;
+}
+
+#parallaxStatus:empty { display: none; }

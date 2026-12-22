@@ -14,87 +14,33 @@
  *   name, startup, active, recovery, hitFrame, damage, knockbackX/Y,
  *   offsetX/Y, width/height (hitbox), animKey, cooldownExtra, allowAI
  * AI hints (all optional):
- *   aiPriority   — lower = more likely while pressuring (default Infinity;
- *                  heavy/sweep set finite thresholds like the classic tiers)
- *   aiPunish     — flagged attack is preferred for whiff punishes
+ *   aiWeight     — relative chance during pressure (default 1)
  *   aiAirOnly    — excluded from ground pressure selection (e.g. air attacks)
  */
 
-/** Base sprite pack shared by all characters by default. */
-export const BASE_SPRITES = Object.freeze({
-    idle: {
-        frameCount:    8,
-        path:         'assets/animations/idle/idle',
-        extension:    '.png',
-        frameDuration: 10,
-        loop:          true,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 55, height: 100 },
-    },
-    walk: {
-        frameCount:    8,
-        path:         'assets/animations/walk/walk',
-        extension:    '.png',
-        frameDuration: 8,
-        loop:          true,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 55, height: 100 },
-    },
-    jump: {
-        frameCount:    5,
-        path:         'assets/animations/jump/jump',
-        extension:    '.png',
-        frameDuration: 10,
-        loop:          false,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 55, height: 100 },
-    },
-    lightPunch: {
-        frameCount:    3,
-        path:         'assets/animations/lightPunch/lightPunch',
-        extension:    '.png',
-        frameDuration: 6,
-        loop:          false,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 65, height: 100 },
-    },
-    airPunch: {
-        frameCount:    2,
-        path:         'assets/animations/airPunch/airPunch',
-        extension:    '.png',
-        frameDuration: 6,
-        loop:          false,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 65, height: 100 },
-    },
-    hit: {
-        frameCount:    4,
-        path:         'assets/animations/hit/hit',
-        extension:    '.png',
-        frameDuration: 10,
-        loop:          false,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 50, height: 100 },
-    },
-    block: {
-        frameCount:    3,
-        path:         'assets/animations/block/block',
-        extension:    '.png',
-        frameDuration: 10,
-        loop:          false,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 55, height: 100 },
-    },
-    blockHit: {
-        frameCount:    1,
-        path:         'assets/animations/blockHit/blockHit',
-        extension:    '.png',
-        frameDuration: 6,
-        loop:          false,
-        hurtbox:       { offsetX: 100, offsetY: 180, width: 50, height: 100 },
-    },
-    ko: {
-        frameCount:    10,
-        path:         'assets/animations/ko/ko',
-        extension:    '.png',
-        frameDuration: 10,
-        loop:          false,
-        hurtbox:       { offsetX: 85, offsetY: 230, width: 100, height: 50 },
-    },
-});
+// Row-major sheet cells. Impact is the zero-based pose held while the hitbox is active.
+export function fighterSprites(url) {
+    const sheet = { url, columns: 8, cellWidth: 320, cellHeight: 240, scale: 0.5 };
+    const standing = { offsetX: 100, offsetY: 180, width: 55, height: 100 };
+    function clip(first, frameCount, frameDuration, options = {}) {
+        return { sheet, first, frameCount, frameDuration, loop: false, hurtbox: standing, ...options };
+    }
+    return {
+        idle:       clip(0, 8, 7, { loop: true }),
+        walk:       clip(8, 10, 3, { loop: true }),
+        jump:       clip(18, 8, 5),
+        lightPunch: clip(26, 6, 3, { impact: 2 }),
+        heavyPunch: clip(32, 8, 4, { impact: 3 }),
+        sweepKick:  clip(40, 8, 3, { impact: 3, impactEnd: 4 }),
+        airPunch:   clip(48, 5, 3, { impact: 1 }),
+        block:      clip(53, 4, 2),
+        blockHit:   clip(57, 1, 6),
+        hit:        clip(58, 6, 3),
+        ko:         clip(64, 12, 4, {
+            hurtbox: { offsetX: 65, offsetY: 240, width: 110, height: 40 },
+        }),
+    };
+}
 
 /** Base move set shared by all characters by default. */
 export const BASE_ATTACKS = Object.freeze([
@@ -116,6 +62,7 @@ export const BASE_ATTACKS = Object.freeze([
     },
     {
         name:         'heavyPunch',
+        big:           true,
         startup:       10,
         active:        4,
         recovery:      18,
@@ -123,14 +70,13 @@ export const BASE_ATTACKS = Object.freeze([
         damage:        18,
         knockbackX:    10,
         knockbackY:   -5,
-        animKey:      'lightPunch',   // reuse sprite — replace when you add art
+        animKey:      'heavyPunch',
         offsetX:      135,
         offsetY:      210,
         width:         50,
         height:        30,
         cooldownExtra: 8,
-        aiPriority:    0.25,
-        aiPunish:      true,
+        aiWeight:      0.65,
     },
     {
         name:         'sweepKick',
@@ -141,13 +87,13 @@ export const BASE_ATTACKS = Object.freeze([
         damage:        12,
         knockbackX:    8,
         knockbackY:   -1,
-        animKey:      'lightPunch',   // reuse sprite — replace when you add art
-        offsetX:      120,
-        offsetY:      260,            // low — aimed at legs
-        width:         55,
+        animKey:      'sweepKick',
+        offsetX:      136,
+        offsetY:      259,            // shin to toe, just above the floor
+        width:         49,
         height:        20,
         cooldownExtra: 6,
-        aiPriority:    0.4,
+        aiWeight:      0.55,
     },
     {
         name:         'airPunch',
@@ -160,7 +106,7 @@ export const BASE_ATTACKS = Object.freeze([
         knockbackY:   -2,
         animKey:      'airPunch',
         offsetX:      135,
-        offsetY:      260,
+        offsetY:      240,
         width:         30,
         height:        20,
         cooldownExtra: 5,

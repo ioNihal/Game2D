@@ -59,22 +59,62 @@ export default class Renderer {
         const H = CONFIG.canvasHeight;
         const G = CONFIG.groundY;
         const theme = ARENA_THEME;
+        const depth = this.stageMotion && this.stageMotion.mode !== 'off' ? theme.parallax : null;
+        const view = depth ? this.stageMotion.sample() : null;
+        const x = view ? -view.x : 0;
+        const y = view ? -view.y * (depth.vertical ?? 0.45) : 0;
 
+        if (theme.sky?.enabled !== false) this._drawSky(ctx, theme, W, G);
+        if (theme.ground?.enabled !== false) this._drawGround(ctx, theme, W, H, G);
         if (backgroundImage) {
-            ctx.drawImage(backgroundImage, 0, 0, W, H);
+            const pad = depth?.backdrop ?? 0;
+            const zoom = 1 + 2 * pad / Math.min(W, H);
+            ctx.drawImage(backgroundImage, W * (1 - zoom) / 2 + x * pad,
+                H * (1 - zoom) / 2 + y * pad, W * zoom, H * zoom);
+        } else if (depth?.skyline) {
+            this._drawSkyline(ctx, theme, W, G, x * depth.skyline, y * depth.skyline);
         }
+        if (theme.floorLine?.enabled !== false) this._drawFloorLine(ctx, theme, W, G);
 
-        this._drawSky(ctx, theme, W, G);
-        this._drawGround(ctx, theme, W, H, G);
-        this._drawFloorLine(ctx, theme, W, G);
-
-        if (theme.pillars?.enabled) this._drawPillars(ctx, theme, W, G);
-        if (theme.crowd?.enabled) this._drawCrowd(ctx, theme, W, G);
-        if (theme.grid?.enabled) this._drawGrid(ctx, theme, W, H, G);
+        if (theme.pillars?.enabled) {
+            ctx.save();
+            ctx.translate(x * (depth?.pillars ?? 0), 0);
+            this._drawPillars(ctx, theme, W, G, y * (depth?.pillars ?? 0));
+            ctx.restore();
+        }
+        if (theme.crowd?.enabled) {
+            ctx.save();
+            ctx.translate(x * (depth?.crowd ?? 0), y * (depth?.crowd ?? 0));
+            this._drawCrowd(ctx, theme, W, G);
+            ctx.restore();
+        }
+        if (theme.grid?.enabled) this._drawGrid(ctx, theme, W, H, G, x * (depth?.grid ?? 0));
         if (theme.footer?.enabled) this._drawFooter(ctx, theme, W, H, G);
     }
 
     //  Theme helpers
+
+    _drawSkyline(ctx, theme, W, G, dx, dy) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, W, G);
+        ctx.clip();
+        for (const layer of [0.4, 1]) {
+            for (let i = -2; i < W / 38 + 2; i++) {
+                const left = i * 38 + dx * layer + layer * 18;
+                const roof = G - (135 - 64 * layer) * (1 + 0.32 * Math.sin(i * 7.8 + layer * 9)) + dy * layer;
+                ctx.fillStyle = '#08091e';
+                ctx.globalAlpha = 0.23 + 0.45 * layer;
+                ctx.fillRect(left, roof, 39, G - roof);
+                ctx.fillStyle = theme.floorLine?.color ?? '#c084fc';
+                ctx.globalAlpha = 0.09 + 0.16 * layer;
+                for (let j = 0; j < 8; j++) {
+                    if (Math.cos(i * 41 + j * 17) > 0) ctx.fillRect(left + 5 + (j % 3) * 9, roof + 7 + j * 6, 5, 2);
+                }
+            }
+        }
+        ctx.restore();
+    }
 
     /** Vertical linear gradient from { pos, color } stops. */
     _makeVerticalGradient(ctx, y0, y1, stops) {
@@ -109,16 +149,16 @@ export default class Renderer {
         ctx.restore();
     }
 
-    _drawPillars(ctx, theme, W, G) {
+    _drawPillars(ctx, theme, W, G, dy) {
         for (const col of theme.pillars.columns ?? []) {
             const x = col.x < 0 ? W + col.x : col.x;
-            this._drawPillar(ctx, theme, x, G, col);
+            this._drawPillar(ctx, theme, x, G, col, dy);
         }
     }
 
-    _drawPillar(ctx, theme, x, groundY, col) {
+    _drawPillar(ctx, theme, x, groundY, col, dy) {
         const w = col.width ?? 25;
-        const h = col.height ?? 160;
+        const h = (col.height ?? 160) - dy;
         ctx.save();
         const grad = ctx.createLinearGradient(x, groundY - h, x + w, groundY - h);
         for (const s of theme.pillars.gradient ?? []) grad.addColorStop(s.pos, s.color);
@@ -153,33 +193,32 @@ export default class Renderer {
         ctx.restore();
     }
 
-    _drawGrid(ctx, theme, W, H, G) {
+    _drawGrid(ctx, theme, W, H, G, dx = 0) {
         const g = theme.grid ?? {};
         ctx.save();
         ctx.globalAlpha = g.alpha ?? 0.12;
         ctx.strokeStyle = g.color ?? '#c084fc';
         ctx.lineWidth = g.width ?? 1;
 
+        // Project the back edge onto a wider foreground around one vanishing
+        // point. The same depth ratio sets the spacing of the horizontal rows.
+        const spread = Math.max(1, g.perspective ?? 2.3);
         const rows = g.rows ?? 5;
-        for (let r = 0; r <= rows; r++) {
+        ctx.beginPath();
+        for (let r = 1; r < rows; r++) {
             const t = r / rows;
-            const y = G + t * (H - G);
-            const xL = W / 2 * (1 - t);
-            const xR = W - xL;
-            ctx.beginPath();
-            ctx.moveTo(xL, y);
-            ctx.lineTo(xR, y);
-            ctx.stroke();
+            const y = G + (H - G) * t / (spread * (1 - t) + t);
+            ctx.moveTo(0, y);
+            ctx.lineTo(W, y);
         }
 
-        const cols = g.cols ?? 7;
+        const cols = Math.max(1, g.cols ?? 12);
         for (let c = 0; c <= cols; c++) {
-            const t = c / cols;
-            ctx.beginPath();
-            ctx.moveTo(W * t, G);
-            ctx.lineTo(W / 2 * (1 - (1 - t * 2 < 0 ? -(t * 2 - 1) : 1 - t * 2)), H);
-            ctx.stroke();
+            const x = W * c / cols;
+            ctx.moveTo(x, G);
+            ctx.lineTo(W / 2 + (x - W / 2) * spread + dx, H);
         }
+        ctx.stroke();
         ctx.restore();
     }
 

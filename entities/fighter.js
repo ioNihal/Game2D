@@ -65,7 +65,7 @@ export default class Fighter {
 
         // State machine
         this.stateTimer = 0;
-        this._fsm = createStateMachine(FIGHTER_STATES, 'idle', this);
+        this._fsm = createStateMachine({ ...FIGHTER_STATES, ...character.states }, 'idle', this);
 
         // Animation (injected; null → no-op fallback used when assets unavailable)
         this._animController = animController ?? this._fallbackAnimController();
@@ -113,12 +113,12 @@ export default class Fighter {
 
     /** Scaled walk speed in px/frame. */
     getWalkSpeed() {
-        return CONFIG.walkSpeed * this._statMultipliers.walkSpeed;
+        return (this._character.physics.walkSpeed ?? CONFIG.walkSpeed) * this._statMultipliers.walkSpeed;
     }
 
     /** Scaled jump velocity in px/frame (negative = upward). */
     getJumpVelocity() {
-        return CONFIG.jumpVelocity * this._statMultipliers.jump;
+        return (this._character.physics.jumpVelocity ?? CONFIG.jumpVelocity) * this._statMultipliers.jump;
     }
 
     /**
@@ -163,8 +163,8 @@ export default class Fighter {
         this._decrementTimers();
 
         // Hitstun overrides everything
-        if (this.stunTimer > 0) {
-            if (this._fsm.state !== 'hitstun') this.enterState('hitstun');
+        if (this.stunTimer > 0 && this.state !== 'ko') {
+            if (this.state !== 'hitstun' && this.state !== 'block') this.enterState('hitstun');
         } else {
             this._fsm.update(input);
         }
@@ -203,7 +203,7 @@ export default class Fighter {
     //  Physics 
 
     _applyPhysics() {
-        this.vy += CONFIG.gravity;
+        this.vy += this._character.physics.gravity ?? CONFIG.gravity;
         this.x += this.vx;
         this.y += this.vy;
 
@@ -239,7 +239,7 @@ export default class Fighter {
 
     //  Animation 
 
-    _updateAnimation() {
+    _updateAnimation(restart = false) {
         let key = 'idle';
         if (this.blockHitTimer > 0) {
             key = 'blockHit';
@@ -259,8 +259,9 @@ export default class Fighter {
                     break;
             }
         }
-        this._animController.setAnimation(key);
-        this._animController.update();
+        const stateKey = this.blockHitTimer > 0 ? 'blockHit' : this.state;
+        this._animController.setAnimation(this._character.animations?.[stateKey] ?? key, restart);
+        this._animController.update(this.state, this.stateTimer, this.currentAttack);
     }
 
     //  Rendering (delegated to the AnimationController — no canvas logic here)
@@ -292,16 +293,23 @@ export default class Fighter {
      * @param {number} kbY  — knockback Y
      */
     takeHit(damage, kbX, kbY) {
+        if (this.state === 'ko') return;
         if (this.state === 'block' && this.onGround) {
             const reducedDmg = damage * CONFIG.blockDamageReduction;
             this.health = Math.max(0, this.health - reducedDmg);
             this.vx = kbX * CONFIG.blockKnockbackReduction;
             this.vy = 0;
             this.stunTimer = CONFIG.blockStunFrames;
-            this.blockHitTimer = CONFIG.blockHitFrames;
             this.lastHitDamage = reducedDmg;
-            this.enterState('block');
+            if (this.health === 0) {
+                this.stunTimer = this.blockHitTimer = 0;
+                this.enterState('ko');
+            } else {
+                this.enterState('block');
+                this.blockHitTimer = CONFIG.blockHitFrames;
+            }
         } else {
+            this.blockHitTimer = 0;
             this.health = Math.max(0, this.health - damage);
             this.vx = kbX;
             this.vy = kbY;
@@ -315,12 +323,14 @@ export default class Fighter {
                 this.enterState('hitstun');
             }
         }
+        this._updateAnimation(true);
     }
 
     //  Reset 
 
     reset(startX) {
         this.x = startX;
+        this.facingRight = this._character.start?.facingRight ?? true;
         this.y = CONFIG.groundY - this.height;
         this.vx = 0;
         this.vy = 0;
@@ -331,6 +341,9 @@ export default class Fighter {
         this.flashTimer = 0;
         this.currentAttack = null;
         this.pendingHitbox = null;
+        this.onGround = true;
+        this.stateTimer = 0;
         this.enterState('idle');
+        this._updateAnimation(true);
     }
 }

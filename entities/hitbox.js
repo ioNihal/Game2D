@@ -20,6 +20,7 @@ export default class Hitbox {
      */
     constructor({ owner, offsetX, offsetY, width, height, damage, knockbackX, knockbackY, durationFrames }) {
         this.owner = owner;
+        this.attack = owner.currentAttack;
         this.offsetX = offsetX;
         this.offsetY = offsetY;
         this.width = width;

@@ -15,15 +15,21 @@ import Fighter from './fighter.js';
 export function buildAnimationsConfig(character) {
     const result = {};
     for (const [animKey, cfg] of Object.entries(character.sprites)) {
+        if (cfg.sheet) {
+            result[animKey] = cfg;
+            continue;
+        }
         const frames = cfg.frames
             ?? Array.from({ length: cfg.frameCount }, (_, i) => String(i + 1));
         const imageKeys = frames.map(f => `${character.id}_${animKey}${f}`);
         result[animKey] = {
-            frameCount: cfg.frameCount,
+            frameCount: frames.length,
             frameDuration: cfg.frameDuration,
             loop: cfg.loop,
             imageKeys,
             drawOffsetY: cfg.drawOffsetY,
+            impact: cfg.impact,
+            impactEnd: cfg.impactEnd,
         };
     }
     return result;
@@ -43,5 +49,6 @@ export function buildFighter({ character, x, y, assetLoader, bus }) {
     const animController = (assetLoader && character.sprites)
         ? new AnimationController(buildAnimationsConfig(character), assetLoader)
         : null;
-    return new Fighter({ character, x, y, animController, bus });
+    const Entity = character.entity ?? Fighter;
+    return new Entity({ character, x, y, animController, bus });
 }
